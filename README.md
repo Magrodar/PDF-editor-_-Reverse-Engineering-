@@ -3,32 +3,29 @@
 A personal desktop PDF editor (Windows / macOS / Linux) with full Arabic support.
 Built from the open PDF standard (ISO 32000) and open-source libraries, not by copying Adobe Acrobat.
 
-## Main use case: sign a contract without printing
+## What it does
 
-1. **Open** the PDF (or right-click the file → *Open with* → Nour PDF).
-2. Click **Sign** → **From scan / photo** → choose your scanned signature.
-   The white or grey paper is removed automatically, the image is cropped, and you can recolour the ink to black or blue.
-   Leave *Save to "My signatures"* ticked, and next time it is one click away.
-3. Click on the page where the signature goes. Drag to move it; drag the corner to resize.
-   Use **Place on all pages** for initials on every page.
-4. **Save**. The first save always asks for a new file name (`<name>_edited.pdf`), so the original is never overwritten by accident.
+The home screen shows **All tools** (also `Ctrl+T` or the *All tools* button):
 
-## Features
-
-| Area | What you can do |
+| Tool | What you can do |
 |---|---|
-| Signature | Import a scanned or photographed signature with automatic background removal, draw one with the mouse, keep a reusable library, place it on all pages |
-| Text | Add text anywhere in Arabic, English or both mixed (correct shaping and right-to-left order), choose Cairo (sans) or Amiri (serif), size, colour, bold, alignment |
-| Edit existing text | *Edit text* outlines every text run in the PDF; click one to replace it (the old text is covered and the new text written on top) |
-| Forms | Fill text fields, checkboxes, radio buttons and dropdowns, including Arabic values |
-| Annotate | Highlight, freehand pen, rectangle, ellipse, line, arrow, whiteout, sticky-note comments (saved as real PDF comments) |
-| Pages | Reorder (drag thumbnails), rotate, delete, insert blank page, merge other PDFs, export selected pages as a new PDF |
-| General | Undo/redo, zoom (Ctrl + mouse wheel), drag and drop files, keyboard shortcuts, unsaved-changes protection |
+| **Edit PDF** (`E`) | Click any paragraph to retype it (Arabic and English): fix a word, add or delete letters, change font (Cairo, Amiri or any font installed on your computer), size, colour, bold. The old text is really removed from the file, not covered. Click an image or drawing to move, resize, replace or delete it. |
+| **Images → PDF** | Combine many photos or scans into one PDF; reorder by drag, page size A4 / Letter / fit to image, portrait / landscape / auto, margins |
+| **Word / Excel / PowerPoint → PDF** | Uses Microsoft Office if installed, otherwise LibreOffice; without either, a built-in simplified converter for `.docx` only |
+| **PDF → Word** | Creates an editable `.docx`: one Word page per PDF page, paragraphs with font, size, bold, colour and Arabic right-to-left, plus images |
+| **PDF → Images** | Every page, the current page or a range as PNG or JPG at 72–300 dpi |
+| **Combine PDFs** | Merge other PDFs into the open one |
+| **Organize pages** | Reorder (drag thumbnails), rotate, delete, insert blank page, insert images as new pages |
+| **Split PDF** | Split by ranges (`1-3, 5, 8-end`) or every N pages |
+| **Sign** | Scanned or drawn signature with automatic background removal, reusable library, place on all pages |
+
+Also: add new text, fill forms (Arabic values too), highlight, pen, shapes, whiteout, sticky-note comments, undo/redo, zoom, drag and drop, unsaved-changes protection.
+The first save always asks for a new file name (`<name>_edited.pdf`), so the original is never overwritten by accident.
 
 ### Keyboard shortcuts
 
-`V` select · `E` edit text · `T` add text · `S` sign · `I` image · `H` highlight · `D` draw · `R` box · `O` ellipse · `L` line · `A` arrow · `W` whiteout · `N` comment
-`Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+Z` / `Ctrl+Y` undo / redo · `Ctrl+D` duplicate · `Del` delete selected · arrow keys nudge (Shift = 10 pt) · `Esc` cancel
+`V` select · `E` edit PDF · `T` add text · `S` sign · `I` image · `H` highlight · `D` draw · `R` box · `O` ellipse · `L` line · `A` arrow · `W` whiteout · `N` comment
+`Ctrl+T` all tools · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+Z` / `Ctrl+Y` undo / redo · `Ctrl+D` duplicate · `Del` delete selected · arrow keys nudge (Shift = 10 pt) · `Esc` cancel
 
 ## Install on Windows
 
@@ -53,14 +50,15 @@ npm run dist       # build for the current OS
 
 ## Known limitations
 
-These are honest limits of version 0.1, not hidden bugs:
+These are honest limits of the current version, not hidden bugs:
 
-- **Edit existing text** covers the old text with a box in the sampled background colour and writes new text on top. It does not reflow paragraphs, and the font may differ from the original (the app uses Cairo or Amiri). It works best on plain backgrounds.
-- **Whiteout** hides content visually; the text underneath is still in the file. It is not a secure redaction.
-- **Filled form fields are flattened**: a field you change is written as text into the page and removed from the form. Fields you did not touch stay fillable.
-- **Encrypted or password-protected PDFs** can be viewed, but saving edits is not supported yet.
-- Characters missing from the fonts (some symbols and emoji) are left out; the app warns you which ones.
-- No OCR for scanned documents, and no export to Word.
+- **Editing text** rewrites a whole paragraph as a new text box. Text drawn inside Form XObjects, rotated text and text in Type 3 fonts cannot be selected for editing yet. If the original font cannot be found on your computer, Cairo or Amiri is used instead.
+- **Scanned PDFs** are pictures of text: there is no OCR yet, so their text cannot be edited, and PDF → Word puts them in as images.
+- **PDF → Word** is an approximation: paragraphs, fonts and images come across, but tables, columns and exact positions are not rebuilt.
+- **Office → PDF** gives exact results only with Microsoft Office or LibreOffice installed. The built-in fallback handles `.docx` only, with simplified layout. The Microsoft Office path has not yet been tested on a real Windows machine.
+- **Whiteout** hides content visually; the text underneath is still in the file. Use *Edit PDF* → delete to really remove it.
+- **Filled form fields are flattened**: a field you change is written into the page and removed from the form.
+- **Encrypted or password-protected PDFs** can be viewed, but saving edits is not supported yet. No password protection, compression or watermarks yet.
 
 ## Third-party components
 
@@ -69,6 +67,8 @@ These are honest limits of version 0.1, not hidden bugs:
 | [pdf.js](https://github.com/mozilla/pdf.js) | Rendering and reading PDFs | Apache-2.0 |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) + fontkit | Writing PDFs, font embedding and Arabic shaping | MIT |
 | [bidi-js](https://github.com/lojjic/bidi-js) | Unicode bidirectional algorithm | MIT |
+| [docx](https://github.com/dolanmiu/docx) | Writing Word files | MIT |
+| [mammoth](https://github.com/mwilliamson/mammoth.js) | Built-in `.docx` reader for the fallback converter | BSD-2-Clause |
 | Electron, React, lucide icons | Desktop shell, UI, icons | MIT / ISC |
 | Cairo, Amiri fonts | Arabic + Latin fonts embedded in saved PDFs | SIL Open Font License 1.1 |
 

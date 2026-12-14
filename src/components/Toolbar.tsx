@@ -20,6 +20,7 @@ import {
   ZoomIn,
   ZoomOut,
   MoveHorizontal,
+  LayoutGrid,
 } from 'lucide-react';
 import type { Tool } from '../types';
 import { redo, setState, setTool, toast, undo, useStore } from '../store';
@@ -68,7 +69,7 @@ export async function chooseTool(tool: Tool, openSignature: () => void) {
   if (tool === 'edit') toast('Click any paragraph to edit it, or any image/shape to move, resize or delete it.');
 }
 
-export function Toolbar({ openSignature }: { openSignature: () => void }) {
+export function Toolbar({ openSignature, openTools }: { openSignature: () => void; openTools: () => void }) {
   const tool = useStore((s) => s.tool);
   const zoom = useStore((s) => s.zoom);
   const canUndo = useStore((s) => s.past.length > 0);
@@ -94,6 +95,10 @@ export function Toolbar({ openSignature }: { openSignature: () => void }) {
         </button>
         <button className="tb ghost" title="Save as a new file (Ctrl+Shift+S)" disabled={!hasDoc} onClick={() => saveAs()}>
           <span>Save as…</span>
+        </button>
+        <button className="tb" title="All tools: convert, combine, split…" onClick={openTools}>
+          <LayoutGrid size={18} />
+          <span>All tools</span>
         </button>
       </div>
       <div className="sep" />

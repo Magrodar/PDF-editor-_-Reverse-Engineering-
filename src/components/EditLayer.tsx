@@ -6,6 +6,7 @@
 //    corner to resize, Delete to remove, or replace an image from the bar.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PageRef, SourceDoc, TextOverlay } from '../types';
+import { viewSize } from '../lib/geometry';
 import { buildLayout, transformForBox, type PageLayout, type TextBlock, type ViewObject } from '../lib/layout';
 import { getPageContent } from '../lib/doccache';
 import { fontMetrics, loadSystemFonts, matchFont } from '../lib/fonts';
@@ -175,12 +176,22 @@ async function startTextEdit(page: PageRef, b: TextBlock) {
   const m = await fontMetrics(family, b.bold);
   const size = Math.max(4, Math.round(b.fontSize * 10) / 10);
   const baselineOffset = (lh * size - (m.ascent + m.descent) * size) / 2 + m.ascent * size;
-  // a single line gets some room to grow; a paragraph keeps its width and re-flows
+  // A single line may grow up to the page margins (like typing more words on
+  // that line); a paragraph keeps its width and re-flows.
   const single = b.lines.length === 1;
-  const w = single ? Math.max(b.w * 1.1 + size * 2, 40) : b.w + 2;
+  const { w: vw } = viewSize(page);
+  const margin = Math.max(0, Math.min(b.x, vw - b.x - b.w, 36));
   let x = b.x - 1;
-  if (single && (b.align === 'right' || b.rtl)) x = b.x + b.w + 1 - w;
-  else if (single && b.align === 'center') x = b.x + b.w / 2 - w / 2;
+  let w = b.w + 2;
+  if (single) {
+    if (b.align === 'center') {
+      w = vw - 2 * margin;
+      x = margin;
+    } else if (b.align === 'right' || b.rtl) {
+      x = margin;
+      w = b.x + b.w + 1 - margin;
+    } else w = vw - margin - x;
+  }
   const o: TextOverlay = {
     id: uid(),
     type: 'text',

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { FileText, FolderOpen, Signature, Loader2 } from 'lucide-react';
+import { FileText, FolderOpen, Loader2 } from 'lucide-react';
+import { AllTools, ToolDialog, ToolsModal, type Dialog } from './components/AllTools';
+import { pickImages } from './tools';
 import { Toolbar, TOOL_KEYS, chooseTool } from './components/Toolbar';
 import { PropsBar, duplicateSelected } from './components/PropsBar';
 import { Sidebar } from './components/Sidebar';
@@ -20,6 +22,8 @@ export function App() {
   const toast = useStore((s) => s.toast);
   const busy = useStore((s) => s.busy);
   const [sigOpen, setSigOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [dialog, setDialog] = useState<Dialog>(null);
   const [dragOver, setDragOver] = useState(false);
 
   const runCommand = async (cmd: string) => {
@@ -50,13 +54,22 @@ export function App() {
         return stepZoom(-1);
       case 'fitWidth':
         return fitWidth();
+      case 'tools':
+        return setToolsOpen(true);
+      case 'insertImages': {
+        const images = await pickImages();
+        if (images.length) setDialog({ kind: 'images', mode: 'insert', images });
+        return;
+      }
     }
   };
 
   // Desktop integration: menu commands, "Open with", close confirmation.
   useEffect(() => {
+    const onCmd = (e: Event) => runCommand((e as CustomEvent<string>).detail);
+    window.addEventListener('nour-command', onCmd);
     const d = window.desktop;
-    if (!d) return;
+    if (!d) return () => window.removeEventListener('nour-command', onCmd);
     d.initialFile().then((f) => f && openFiles([f]));
     const offs = [
       d.onMenu((cmd) => runCommand(cmd)),
@@ -65,7 +78,10 @@ export function App() {
         if (!getState().dirty || window.confirm('You have unsaved changes. Close without saving?')) d.confirmClose();
       }),
     ];
-    return () => offs.forEach((o) => o());
+    return () => {
+      offs.forEach((o) => o());
+      window.removeEventListener('nour-command', onCmd);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -185,7 +201,7 @@ export function App() {
       }}
       onDrop={onDrop}
     >
-      <Toolbar openSignature={() => setSigOpen(true)} />
+      <Toolbar openSignature={() => setSigOpen(true)} openTools={() => setToolsOpen(true)} />
       {hasDoc && <PropsBar />}
       <main className="main">
         {hasDoc ? (
@@ -194,24 +210,22 @@ export function App() {
             <Viewer />
           </>
         ) : (
-          <div className="welcome">
-            <FileText size={56} strokeWidth={1.2} />
+          <div className="welcome tools-home">
+            <FileText size={44} strokeWidth={1.2} />
             <h1>Nour PDF</h1>
-            <p>Open a PDF to sign it, fill it, add or change text, annotate, and rearrange pages.</p>
+            <p>Open a PDF to edit it, or pick a tool.</p>
             <button className="btn primary big" onClick={() => runCommand('open')}>
               <FolderOpen size={18} /> Open PDF…
             </button>
             <p className="muted">or drop PDF files here</p>
-            <div className="welcome-tips">
-              <div>
-                <Signature size={18} /> <b>Sign a contract:</b> Open → Sign → import your scanned signature once → click where it goes → Save.
-              </div>
-            </div>
+            <AllTools openDialog={setDialog} openSignature={() => setSigOpen(true)} />
           </div>
         )}
       </main>
       {dragOver && <div className="drop-hint">{hasDoc ? 'Drop to add these pages to the end' : 'Drop to open'}</div>}
       {sigOpen && <SignatureDialog onClose={() => setSigOpen(false)} />}
+      {toolsOpen && <ToolsModal onClose={() => setToolsOpen(false)} openDialog={setDialog} openSignature={() => setSigOpen(true)} />}
+      {dialog && <ToolDialog dialog={dialog} onClose={() => setDialog(null)} />}
       {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
       {busy && (
         <div className="busy">

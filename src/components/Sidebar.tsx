@@ -1,8 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { FilePlus2, FileOutput, RotateCcw, RotateCw, Trash2, SquarePlus } from 'lucide-react';
+import { FilePlus2, FileOutput, RotateCcw, RotateCw, Trash2, SquarePlus, ImagePlus } from 'lucide-react';
 import type { PageRef } from '../types';
 import { totalRotation, viewSize } from '../lib/geometry';
-import { getPage, renderPage } from '../lib/pdfjs';
+import { renderPage } from '../lib/pdfjs';
+import { renderablePage } from '../lib/doccache';
 import { deletePages, getState, insertBlankPage, movePages, rotatePages, setState, useStore } from '../store';
 import { appendFiles, exportSelectedPages } from '../actions';
 import { platform } from '../platform';
@@ -17,6 +18,8 @@ const Thumb = memo(function Thumb({ page, index, selected, current }: { page: Pa
   const rot = totalRotation(page);
   const { w, h } = viewSize(page);
   const scale = THUMB_W / w;
+  const src = useStore((s) => s.docs[page.docId]);
+  const edits = useStore((s) => s.doc.edits[page.id]);
 
   useEffect(() => {
     const io = new IntersectionObserver(([e]) => e.isIntersecting && setShow(true), { rootMargin: '400px' });
@@ -37,16 +40,19 @@ const Thumb = memo(function Thumb({ page, index, selected, current }: { page: Pa
     }
     let cancel = () => {};
     let alive = true;
-    getPage(page.docId, page.srcIndex).then((p) => {
-      if (!alive) return;
-      const t = renderPage(p, c, scale, rot);
-      cancel = t.cancel;
-    });
+    renderablePage(src, page, edits)
+      .then((p) => {
+        if (!alive) return;
+        const t = renderPage(p, c, scale, rot);
+        cancel = t.cancel;
+      })
+      .catch(() => {});
     return () => {
       alive = false;
       cancel();
     };
-  }, [show, rot, page.docId, page.srcIndex, page.blank, scale, h]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show, rot, page.docId, page.srcIndex, page.blank, scale, h, edits, src]);
 
   const onClick = (e: React.MouseEvent) => {
     const s = getState();
@@ -160,6 +166,9 @@ export function Sidebar() {
         </button>
         <button title="Insert pages from another PDF after current" onClick={async () => appendFiles(await platform.openPdfs(true), current)}>
           <FilePlus2 size={16} />
+        </button>
+        <button title="Insert images as new pages after current" onClick={() => window.dispatchEvent(new CustomEvent('nour-command', { detail: 'insertImages' }))}>
+          <ImagePlus size={16} />
         </button>
         <button title="Export selected pages as a new PDF" onClick={() => exportSelectedPages()}>
           <FileOutput size={16} />

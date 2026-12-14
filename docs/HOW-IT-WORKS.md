@@ -96,7 +96,9 @@ The engines are interchangeable; the product is mostly the UI and the edit model
 ```
 electron/main.cjs        Desktop shell: window, menus, native file dialogs,
                          signature library on disk, "Open with" handling
-electron/preload.cjs     The ONLY bridge from UI to the operating system (12 functions)
+                         installed-font listing, Office → PDF (Office COM / LibreOffice),
+                         HTML → PDF
+electron/preload.cjs     The ONLY bridge from UI to the operating system
 
 src/lib/pdfjs.ts         READ  – pdf.js renders pages to <canvas>, finds text runs
                                  (for Edit text) and form fields
@@ -105,6 +107,12 @@ src/components/*         UI    – toolbar, page view, overlay editing, thumbnai
 src/lib/exporter.ts      WRITE – pdf-lib writes every edit into the real PDF on save
 src/lib/bidi.ts          Arabic/English bidirectional layout for writing text
 src/lib/geometry.ts      Coordinate conversions, including rotated pages
+src/lib/pdfops/*         CONTENT – lexer, font decoding, interpreter and rewriter
+                                   for the page content streams (Edit PDF)
+src/lib/layout.ts        Groups decoded text into lines and paragraphs for editing
+src/lib/doccache.ts      Rebuilds a one-page preview PDF with the content edits applied
+src/lib/convert.ts       Images → PDF, PDF → images, PDF → Word, .docx → HTML
+src/tools.ts             The "All tools" actions
 ```
 
 ### Key design decision: non-destructive overlays
@@ -134,15 +142,27 @@ Writing Arabic into a PDF needs three steps that a browser normally does for you
 
 Fonts: **Cairo** (modern sans) and **Amiri** (classic Naskh serif), both under the SIL Open Font License, which allows embedding.
 
-### "Edit text": what it really does
+### "Edit PDF": how real content editing works
 
-pdf.js extracts positioned text runs. When you click one, the app:
+A page's text and images live in its **content stream**, a small program such as
+`BT /F1 12 Tf 72 700 Td (Hello) Tj ET` or `q 200 0 0 80 50 600 cm /Im1 Do Q`.
+Editing means changing that program, not drawing over it:
 
-1. samples the page pixels around the run to find the background colour,
-2. creates a *cover* rectangle in that colour over the old text,
-3. opens a text box with the old text, at the same size and position, in Cairo or Amiri.
+1. **Lex** (`pdfops/lexer.ts`): split the stream into operators, remembering each one's byte range.
+2. **Decode fonts** (`pdfops/fonts.ts`): turn the string bytes into Unicode using the font's ToUnicode map or encoding, and get each glyph's width.
+3. **Interpret** (`pdfops/analyze.ts`): replay the graphics state (CTM, text matrix, font, size, spacing, colour) to find where every piece of text, image and vector drawing sits on the page.
+4. **Layout** (`layout.ts`): group the text into lines and paragraphs; Arabic glyphs are put back into logical order with the bidi algorithm, and diacritics are merged into their words.
+5. **Rewrite** (`pdfops/rewrite.ts`): when you change a paragraph, its original `Tj`/`TJ` operators are cut out of the stream and the new text is written as an overlay (Cairo, Amiri, the original font if installed, or any installed font). Moving or resizing an image wraps its operator in `q <matrix> cm … Q`; deleting removes the operator; replacing embeds a new image XObject.
 
-This is the same approach most lightweight editors use. True in-place editing (changing the original glyphs and reflowing a paragraph) would need content-stream rewriting and font-subset extension; that is the biggest gap from Acrobat Pro.
+The page preview is rebuilt from the edited stream, so what you see is what will be saved.
+Limits: text inside Form XObjects, rotated text and Type 3 fonts are not offered for editing yet.
+
+### Conversions
+
+- **Images → PDF**: each image is embedded once (JPEG as-is, others as PNG) and scaled to the chosen page size.
+- **PDF → images**: pages are rendered with pdf.js at the chosen dpi.
+- **PDF → Word**: the same paragraph analysis as *Edit PDF* is written as `.docx` (one section per page, page size kept, fonts, sizes, colours, right-to-left). Images are cropped from a page render. Tables are not rebuilt.
+- **Office → PDF**: the desktop app asks Microsoft Office (through PowerShell COM automation) or LibreOffice (`soffice --convert-to pdf`) to do it, because only they lay out Office files exactly. Without either, `.docx` files go through a simplified built-in converter (mammoth → HTML → Chromium print to PDF).
 
 ### Signatures from a scan
 
@@ -156,6 +176,7 @@ It is not a cryptographic **digital signature** (PKI certificate per ISO 32000 �
 
 ## 4. Testing
 
+- `tests/edit.test.ts`: content-stream lexer, reading paragraphs (English and Arabic, colour, image boxes) and writing edits (text removed, image deleted, drawing moved).
 - `tests/exporter.test.ts`: bidi ordering, bracket mirroring, overlays on all four rotations with an offset crop box, page reorder/delete/blank/rotate, form filling with no dangling objects, missing-glyph warnings.
 - End-to-end runs (Playwright) drove the real UI: open → import a scanned signature → place → add Arabic text → fill form → edit existing text → highlight → rotate → save. The saved PDF was rendered with Poppler and compared with the screen.
 - The Electron app was launched headless to check "Open with", the signature library on disk, renderer isolation (no Node.js in the page), and saving through the native dialog path.
@@ -166,7 +187,7 @@ It is not a cryptographic **digital signature** (PKI certificate per ISO 32000 �
 
 1. Password-protected PDFs: decrypt on open and save edits.
 2. Arabic UI language.
-3. Real-font text editing (reuse the original embedded font when it has the needed glyphs).
-4. Secure redaction (remove the content underneath, not only cover it).
-5. OCR for scanned documents (Tesseract with the Arabic model).
+3. Reuse the original embedded font when it has all the needed glyphs.
+4. OCR for scanned documents (Tesseract with the Arabic model).
+5. Compress, page numbers and watermarks.
 6. Cryptographic digital signatures (PAdES) with a certificate.

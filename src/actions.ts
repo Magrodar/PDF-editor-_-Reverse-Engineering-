@@ -41,10 +41,10 @@ async function readPages(file: OpenedFile): Promise<{ doc: SourceDoc; pages: Pag
   return { doc, pages, editable };
 }
 
-export async function openFiles(files: OpenedFile[]) {
-  if (files.length === 0) return;
+export async function openFiles(files: OpenedFile[]): Promise<boolean> {
+  if (files.length === 0) return false;
   const s = getState();
-  if (s.dirty && !window.confirm('You have unsaved changes. Discard them and open another file?')) return;
+  if (s.dirty && !window.confirm('You have unsaved changes. Discard them and open another file?')) return false;
   setState({ busy: 'Opening…' });
   try {
     const results: Awaited<ReturnType<typeof readPages>>[] = [];
@@ -74,8 +74,10 @@ export async function openFiles(files: OpenedFile[]) {
     if (results.some((r) => !r.editable))
       toast('This PDF is encrypted/protected. You can view it, but saving edits is not supported yet.', 'error');
     if (files.length > 1) toast(`Merged ${files.length} files.`);
+    return true;
   } catch (e) {
     toast((e as Error).message, 'error');
+    return false;
   } finally {
     setState({ busy: null });
   }
@@ -83,7 +85,10 @@ export async function openFiles(files: OpenedFile[]) {
 
 export async function appendFiles(files: OpenedFile[], afterIndex?: number) {
   if (files.length === 0) return;
-  if (getState().doc.pages.length === 0) return openFiles(files);
+  if (getState().doc.pages.length === 0) {
+    await openFiles(files);
+    return;
+  }
   setState({ busy: 'Adding pages…' });
   try {
     const results: Awaited<ReturnType<typeof readPages>>[] = [];

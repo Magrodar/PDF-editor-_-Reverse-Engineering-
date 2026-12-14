@@ -170,7 +170,12 @@ export function buildLayout(pc: PageContent, crop: Crop, page: PageRef, edits?: 
 
   type L = { segs: VSeg[]; x0: number; x1: number; base: number; size: number };
   const lines: L[] = [];
+  // Accents / Arabic diacritics (tanween, shadda…) are sometimes drawn as their
+  // own little runs, slightly above the line: attach them to their line later.
+  const isMarks = (v: VSeg) => /^[\p{M}\s]+$/u.test(v.seg.glyphs.join(''));
+  const marks = vsegs.filter(isMarks);
   for (const v of vsegs) {
+    if (isMarks(v)) continue;
     let target: L | undefined;
     for (let k = lines.length - 1; k >= 0 && k >= lines.length - 12; k--) {
       const l = lines[k];
@@ -188,6 +193,12 @@ export function buildLayout(pc: PageContent, crop: Crop, page: PageRef, edits?: 
       target.x1 = Math.max(target.x1, v.x1);
       target.size = Math.max(target.size, v.size);
     } else lines.push({ segs: [v], x0: v.x0, x1: v.x1, base: v.base, size: v.size });
+  }
+
+  for (const m of marks) {
+    const cx = (m.x0 + m.x1) / 2;
+    const l = lines.find((l) => cx >= l.x0 - 1 && cx <= l.x1 + 1 && Math.abs(l.base - m.base) < l.size * 0.9);
+    if (l) l.segs.push(m);
   }
 
   const toLine = (l: L): TextLine => {

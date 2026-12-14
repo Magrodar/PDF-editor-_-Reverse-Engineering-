@@ -306,6 +306,8 @@ function buildMenu() {
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('menu', 'saveAs') },
         { label: 'Export selected pages…', click: () => send('menu', 'exportSelected') },
         { type: 'separator' },
+        { label: 'All tools…', accelerator: 'CmdOrCtrl+T', click: () => send('menu', 'tools') },
+        { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' },
       ],
     },
