@@ -31,16 +31,17 @@ import {
 import type { DocState, FormField, FormValue, ImageOverlay, Overlay, PageRef, SourceDoc, TextOverlay } from '../types';
 import { applyMatrix, hexToRgb01, totalRotation, viewSize, viewToUserMatrix } from './geometry';
 import { visualRuns, wrapText, baseDirection } from './bidi';
+import type { FontProvider } from './fonts';
+import { applyPageEdits, hasEdits } from './pdfops/rewrite';
 
 export const LINE_HEIGHT = 1.5;
 
-export type FontKey = 'cairo' | 'cairo-bold' | 'amiri' | 'amiri-bold';
-export type FontBytes = Record<FontKey, Uint8Array>;
+export type { FontProvider } from './fonts';
 
 export interface ExportInput {
   docs: Record<string, SourceDoc>;
   state: DocState;
-  fonts: FontBytes;
+  fonts: FontProvider;
   formFields: Record<string, FormField[]>; // pageId -> fields shown on that page
   pageIds?: string[]; // export only these pages (in document order)
   onWarning?: (message: string) => void;
@@ -54,28 +55,40 @@ interface FontInfo {
 }
 
 class FontCache {
-  private cache = new Map<FontKey, FontInfo>();
+  private cache = new Map<string, Promise<FontInfo>>();
   readonly missing = new Set<string>();
-  constructor(private doc: PDFDocument, private bytes: FontBytes) {}
-  async get(key: FontKey): Promise<FontInfo> {
+  constructor(private doc: PDFDocument, private provider: FontProvider) {}
+  async get(family: string, bold: boolean): Promise<FontInfo> {
+    const { key, bytes } = await this.provider.get(family, bold);
     let f = this.cache.get(key);
     if (!f) {
-      const font = await this.doc.embedFont(this.bytes[key], { subset: true });
-      const fk = fontkit.create(this.bytes[key] as unknown as Parameters<typeof fontkit.create>[0]);
-      f = {
-        font,
-        has: (cp) => fk.hasGlyphForCodePoint(cp),
-        ascent: fk.ascent / fk.unitsPerEm,
-        descent: Math.abs(fk.descent) / fk.unitsPerEm,
-      };
+      f = this.load(bytes);
       this.cache.set(key, f);
     }
     return f;
   }
+  /** The requested font, or a bundled Arabic/Latin font if it lacks characters of `text`. */
+  async forText(family: string, bold: boolean, text: string): Promise<FontInfo> {
+    const fi = await this.get(family, bold);
+    if (family === 'cairo' || family === 'amiri') return fi;
+    const lacks = (f: FontInfo) => [...text].some((ch) => !/\s/.test(ch) && !f.has(ch.codePointAt(0)!));
+    if (!lacks(fi)) return fi;
+    const fb = await this.get(/serif|times|naskh|amiri/i.test(family) ? 'amiri' : 'cairo', bold);
+    return lacks(fb) ? fi : fb;
+  }
+  private async load(bytes: Uint8Array): Promise<FontInfo> {
+    {
+      const font = await this.doc.embedFont(bytes, { subset: true });
+      const fk = fontkit.create(bytes as unknown as Parameters<typeof fontkit.create>[0]);
+      return {
+        font,
+        has: (cp: number) => fk.hasGlyphForCodePoint(cp),
+        ascent: fk.ascent / fk.unitsPerEm,
+        descent: Math.abs(fk.descent) / fk.unitsPerEm,
+      };
+    }
+  }
 }
-
-export const fontKeyFor = (o: { font: 'cairo' | 'amiri'; bold: boolean }): FontKey =>
-  `${o.font}${o.bold ? '-bold' : ''}` as FontKey;
 
 function color(hex: string) {
   const [r, g, b] = hexToRgb01(hex);
@@ -248,8 +261,8 @@ async function drawOverlay(page: PDFPage, o: Overlay, viewH: number, fonts: Font
         });
       }
       if (!t.text.trim()) return;
-      const fi = await fonts.get(fontKeyFor(t));
-      drawTextBlock(page, fi, t.text, { x: t.x, top: t.y, w: t.w }, t.fontSize, t.color, t.align, viewH, LINE_HEIGHT, fonts.missing);
+      const fi = await fonts.forText(t.font, t.bold, t.text);
+      drawTextBlock(page, fi, t.text, { x: t.x, top: t.y, w: t.w }, t.fontSize, t.color, t.align, viewH, t.lineHeight ?? LINE_HEIGHT, fonts.missing);
       return;
     }
     case 'note':
@@ -299,7 +312,7 @@ async function drawFormValue(page: PDFPage, f: FormField, value: FormValue, view
   }
   const text = String(value ?? '');
   if (!text.trim()) return;
-  const fi = await fonts.get('cairo');
+  const fi = await fonts.get('cairo', false);
   const size = f.multiline ? Math.min(11, h * 0.6) : Math.max(6, Math.min(12, h * 0.62));
   const lines = f.multiline ? 1.25 : 1.2;
   const top = f.multiline ? y + 2 : y + (h - size * lines) / 2;
@@ -373,7 +386,7 @@ export function pruneDanglingRefs(doc: PDFDocument) {
 }
 
 export async function exportPdf(input: ExportInput): Promise<Uint8Array> {
-  const { docs, state, fonts: fontBytes, formFields } = input;
+  const { docs, state, fonts: fontProvider, formFields } = input;
   const pages = input.pageIds
     ? state.pages.filter((p) => input.pageIds!.includes(p.id))
     : state.pages;
@@ -440,7 +453,7 @@ export async function exportPdf(input: ExportInput): Promise<Uint8Array> {
   out.setProducer('Nour PDF');
   out.setModificationDate(new Date());
 
-  const fontCache = new FontCache(out, fontBytes);
+  const fontCache = new FontCache(out, fontProvider);
   const images = new Map<string, unknown>();
 
   for (let i = 0; i < pages.length; i++) {
@@ -448,6 +461,8 @@ export async function exportPdf(input: ExportInput): Promise<Uint8Array> {
     const page = outPages[i];
     const r = totalRotation(ref);
     page.setRotation(degrees(r));
+    const edits = state.edits?.[ref.id];
+    if (!ref.blank && hasEdits(edits)) await applyPageEdits(page, edits);
     const overlays = state.overlays[ref.id] ?? [];
     const fields = changedFields.filter((c) => c.page.id === ref.id);
     if (overlays.length === 0 && fields.length === 0) continue;

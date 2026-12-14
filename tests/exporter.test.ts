@@ -1,17 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
-import { exportPdf, type FontBytes } from '../src/lib/exporter';
+import { exportPdf } from '../src/lib/exporter';
+import { fonts } from './helpers';
 import { visualRuns } from '../src/lib/bidi';
 import type { DocState, PageRef, Rotation } from '../src/types';
 
-const font = (f: string) => new Uint8Array(readFileSync(`src/assets/fonts/${f}`));
-const fonts: FontBytes = {
-  cairo: font('Cairo_400Regular.ttf'),
-  'cairo-bold': font('Cairo_700Bold.ttf'),
-  amiri: font('Amiri_400Regular.ttf'),
-  'amiri-bold': font('Amiri_700Bold.ttf'),
-};
 // 1x1 red PNG
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
 
@@ -59,7 +53,7 @@ describe('exportPdf', () => {
     }
     const out = await exportPdf({
       docs: { d: { id: 'd', name: 'src.pdf', bytes: new Uint8Array(bytes) } },
-      state: { pages, overlays, formValues: {} },
+      state: { pages, overlays, formValues: {}, edits: {} },
       fonts,
       formFields: {},
     });
@@ -77,7 +71,7 @@ describe('exportPdf', () => {
     const pages = [mk(2, 0), mk(0, 90), { ...mk(0, 0), id: 'blank', blank: true, docId: '', width: 595, height: 842 }];
     const out = await exportPdf({
       docs: { d: { id: 'd', name: 'src.pdf', bytes: new Uint8Array(bytes) } },
-      state: { pages, overlays: { blank: [{ id: 'x', type: 'text', x: 50, y: 50, w: 300, text: 'صفحة جديدة', fontSize: 20, color: '#000000', font: 'amiri', bold: true, align: 'auto' }] }, formValues: {} },
+      state: { pages, overlays: { blank: [{ id: 'x', type: 'text', x: 50, y: 50, w: 300, text: 'صفحة جديدة', fontSize: 20, color: '#000000', font: 'amiri', bold: true, align: 'auto' }] }, formValues: {}, edits: {} },
       fonts,
       formFields: {},
     });
@@ -108,7 +102,7 @@ describe('form filling', () => {
     const pages: PageRef[] = [{ id: 'p', docId: 'd', srcIndex: 0, baseRotation: 0, userRotation: 0, width: 400, height: 300 }];
     const out = await exportPdf({
       docs: { d: { id: 'd', name: 'f.pdf', bytes } },
-      state: { pages, overlays: {}, formValues: { 'd|name': 'محمود Mahmoud', 'd|ok': true } },
+      state: { pages, overlays: {}, formValues: { 'd|name': 'محمود Mahmoud', 'd|ok': true }, edits: {} },
       fonts,
       formFields: {
         p: [
@@ -141,6 +135,7 @@ describe('unsupported characters', () => {
         pages: [{ id: 'p', docId: 'd', srcIndex: 0, baseRotation: 0, userRotation: 0, width: 300, height: 200 }],
         overlays: { p: [{ id: 't', type: 'text', x: 10, y: 10, w: 200, text: 'تم ✓ OK', fontSize: 12, color: '#000000', font: 'cairo', bold: false, align: 'auto' }] },
         formValues: {},
+        edits: {},
       },
       fonts,
       formFields: {},

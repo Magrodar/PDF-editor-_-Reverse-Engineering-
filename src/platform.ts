@@ -14,7 +14,31 @@ export interface SavedSignature {
   created: number;
 }
 
+export interface SystemFont {
+  family: string;
+  style: string;
+  path: string;
+  bold: boolean;
+  italic: boolean;
+}
+
+export interface OfficeResult {
+  name: string; // output name (.pdf)
+  data: Uint8Array;
+  engine: 'word' | 'excel' | 'powerpoint' | 'libreoffice' | 'none';
+  source?: Uint8Array; // original bytes when no converter was found (for the built-in .docx fallback)
+}
+
 interface DesktopApi {
+  openImages(): Promise<{ name: string; dataUrl: string }[]>;
+  listSystemFonts(): Promise<SystemFont[]>;
+  readFont(path: string): Promise<Uint8Array>;
+  saveFile(suggestedName: string, data: Uint8Array, filterName: string, ext: string): Promise<{ path: string; name: string } | null>;
+  saveFilesToFolder(files: { name: string; data: Uint8Array }[]): Promise<{ folder: string; count: number } | null>;
+  pickOfficeFile(): Promise<{ name: string; path: string } | null>;
+  convertOffice(path: string): Promise<OfficeResult>;
+  htmlToPdf(html: string): Promise<Uint8Array>;
+  revealFile(path: string): Promise<void>;
   openPdfs(multiple: boolean): Promise<OpenedFile[]>;
   openImage(): Promise<{ name: string; dataUrl: string } | null>;
   savePdfAs(suggestedName: string, data: Uint8Array): Promise<{ path: string; name: string } | null>;
@@ -56,6 +80,15 @@ const fileToDataUrl = (f: Blob) =>
     r.readAsDataURL(f);
   });
 
+function download(name: string, data: Uint8Array, mime: string) {
+  const url = URL.createObjectURL(new Blob([data as BlobPart], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 const SIG_KEY = 'nour-pdf-signatures';
 function readLocalSigs(): SavedSignature[] {
   try {
@@ -89,6 +122,41 @@ export const platform = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
     return { name: suggestedName };
+  },
+
+  async openImages(): Promise<{ name: string; dataUrl: string }[]> {
+    if (window.desktop) return window.desktop.openImages();
+    const files = await pickFiles('image/*', true);
+    return Promise.all(files.map(async (f) => ({ name: f.name, dataUrl: await fileToDataUrl(f) })));
+  },
+
+  async listSystemFonts(): Promise<SystemFont[]> {
+    return window.desktop ? window.desktop.listSystemFonts() : [];
+  },
+
+  async readFont(path: string): Promise<Uint8Array> {
+    if (!window.desktop) throw new Error('System fonts are only available in the desktop app');
+    return window.desktop.readFont(path);
+  },
+
+  /** Save any file (Word document, image…). Returns the name, or null if cancelled. */
+  async saveFile(suggestedName: string, data: Uint8Array, mime: string, filterName: string, ext: string): Promise<{ path?: string; name: string } | null> {
+    if (window.desktop) return window.desktop.saveFile(suggestedName, data, filterName, ext);
+    download(suggestedName, data, mime);
+    return { name: suggestedName };
+  },
+
+  /** Save several files at once (desktop: into a folder the user picks). */
+  async saveFiles(files: { name: string; data: Uint8Array; mime: string }[]): Promise<string | null> {
+    if (window.desktop) {
+      const r = await window.desktop.saveFilesToFolder(files.map(({ name, data }) => ({ name, data })));
+      return r ? r.folder : null;
+    }
+    for (const f of files) {
+      download(f.name, f.data, f.mime);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return 'Downloads';
   },
 
   async write(path: string, data: Uint8Array) {

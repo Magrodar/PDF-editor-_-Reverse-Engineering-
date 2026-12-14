@@ -7,7 +7,7 @@ import { Viewer, fitWidth, stepZoom } from './components/Viewer';
 import { SignatureDialog } from './components/SignatureDialog';
 import { appendFiles, exportSelectedPages, openFiles, save, saveAs } from './actions';
 import { platform, type OpenedFile } from './platform';
-import { deleteOverlay, getState, redo, setState, setTool, undo, updateOverlay, useStore } from './store';
+import { deleteContentSelection, deleteOverlay, getState, redo, setState, setTool, undo, updateOverlay, useStore } from './store';
 import { translateOverlay } from './lib/geometry';
 
 function isTyping(e: KeyboardEvent) {
@@ -121,8 +121,13 @@ export function App() {
       }
       if (isTyping(e)) return;
       if (e.key === 'Escape') {
-        if (s.selected || s.editingId) setState({ selected: null, editingId: null });
+        if (s.selected || s.editingId || s.contentSel) setState({ selected: null, editingId: null, contentSel: null });
         else setTool('select');
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && s.contentSel) {
+        e.preventDefault();
+        deleteContentSelection();
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && s.selected) {

@@ -1,10 +1,11 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { FormField, Overlay, PageRef, TextOverlay } from '../types';
 import { totalRotation, viewSize } from '../lib/geometry';
-import { getFormFields, getPage, getTextBoxes, renderPage, type TextItemBox } from '../lib/pdfjs';
-import { sampleBackground } from '../lib/image';
+import { getFormFields, getPage, renderPage } from '../lib/pdfjs';
+import { renderablePage } from '../lib/doccache';
 import { addOverlay, getState, setFormValue, setState, setTool, uid, useStore } from '../store';
 import { OverlayItem } from './OverlayItem';
+import { EditLayer } from './EditLayer';
 
 interface Props {
   page: PageRef;
@@ -22,10 +23,11 @@ function PageViewInner({ page, index, visible }: Props) {
   const editingId = useStore((s) => s.editingId);
   const fields = useStore((s) => s.formFields[page.id]) ?? EMPTY_F;
   const formValues = useStore((s) => s.doc.formValues);
+  const src = useStore((s) => s.docs[page.docId]);
+  const edits = useStore((s) => s.doc.edits[page.id]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const [rendered, setRendered] = useState(false);
-  const [textBoxes, setTextBoxes] = useState<TextItemBox[] | null>(null);
   const [draft, setDraft] = useState<Overlay | null>(null);
   const draftRef = useRef<Overlay | null>(null);
   const start = useRef<[number, number] | null>(null);
@@ -56,19 +58,28 @@ function PageViewInner({ page, index, visible }: Props) {
     }
     let cancel = () => {};
     let alive = true;
-    getPage(page.docId, page.srcIndex)
+    // draw into an offscreen canvas first, so edits do not make the page flash
+    const off = document.createElement('canvas');
+    renderablePage(src, page, edits)
       .then((p) => {
         if (!alive) return;
-        const t = renderPage(p, canvas, zoom, rot);
+        const t = renderPage(p, off, zoom, rot);
         cancel = t.cancel;
-        return t.promise.then(() => alive && setRendered(true));
+        return t.promise.then(() => {
+          if (!alive || !off.width) return;
+          canvas.width = off.width;
+          canvas.height = off.height;
+          canvas.getContext('2d')!.drawImage(off, 0, 0);
+          setRendered(true);
+        });
       })
       .catch((e) => console.error('render failed', e));
     return () => {
       alive = false;
       cancel();
     };
-  }, [visible, zoom, rot, page.docId, page.srcIndex, page.blank, vw, vh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, zoom, rot, page.docId, page.srcIndex, page.blank, vw, vh, edits, src]);
 
   // ---- form fields (once per page/rotation) ----
   useEffect(() => {
@@ -84,22 +95,6 @@ function PageViewInner({ page, index, visible }: Props) {
       alive = false;
     };
   }, [visible, rot, page.id, page.docId, page.srcIndex, page.blank]);
-
-  // ---- existing text boxes for "Edit text" ----
-  useEffect(() => {
-    if (tool !== 'edittext' || !visible || page.blank) {
-      setTextBoxes(null);
-      return;
-    }
-    let alive = true;
-    getPage(page.docId, page.srcIndex)
-      .then((p) => getTextBoxes(p, rot))
-      .then((b) => alive && setTextBoxes(b))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [tool, visible, rot, page.docId, page.srcIndex, page.blank]);
 
   const toPage = (e: { clientX: number; clientY: number }): [number, number] => {
     const r = layerRef.current!.getBoundingClientRect();
@@ -118,8 +113,8 @@ function PageViewInner({ page, index, visible }: Props) {
     const s = getState();
     const [x, y] = toPage(e);
     const st = s.style;
-    if (tool === 'select' || tool === 'edittext') {
-      if (s.selected || s.editingId) setState({ selected: null, editingId: null });
+    if (tool === 'select' || tool === 'edit') {
+      if (s.selected || s.editingId || s.contentSel) setState({ selected: null, editingId: null, contentSel: null });
       return;
     }
     e.preventDefault();
@@ -199,40 +194,8 @@ function PageViewInner({ page, index, visible }: Props) {
     if (ok) addOverlay(page.id, d, d.type !== 'ink' && d.type !== 'highlight');
   };
 
-  // ---- click on existing text in "Edit text" mode ----
-  const editExisting = (b: TextItemBox) => {
-    const canvas = canvasRef.current;
-    const k = canvas ? canvas.width / vw : 1;
-    const bg = canvas ? sampleBackground(canvas, b.x * k, b.y * k, b.w * k, b.h * k) : '#ffffff';
-    const st = getState().style;
-    const fontSize = Math.max(5, Math.round(b.fontSize * 10) / 10);
-    // the cover hides the old text; the new text box starts at the same place
-    const o: TextOverlay = {
-      id: uid(),
-      type: 'text',
-      x: b.x - 1,
-      y: b.y + b.h / 2 - (fontSize * 1.5) / 2,
-      w: Math.max(b.w + 40, 60),
-      text: b.str,
-      fontSize,
-      color: st.color === '#1a1a1a' ? '#000000' : st.color,
-      font: b.serif ? 'amiri' : 'cairo',
-      bold: b.bold,
-      align: 'auto',
-      cover: { x: b.x - 1, y: b.y - 1, w: b.w + 2, h: b.h + 2, color: bg },
-    };
-    if (/[؀-ۿ]/.test(b.str)) {
-      // keep right edge for Arabic so the text grows to the left
-      o.x = b.x + b.w + 1 - o.w;
-      o.align = 'right';
-    }
-    addOverlay(page.id, o);
-    setState({ editingId: o.id, tool: 'select' });
-  };
-
-  const interactive = tool === 'select';
-  const cursor =
-    tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'edittext' ? 'default' : 'crosshair';
+  const interactive = tool === 'select' || tool === 'edit';
+  const cursor = tool === 'select' || tool === 'edit' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
 
   return (
     <div className="page-wrap" data-page-index={index} style={{ width: vw * zoom, height: vh * zoom }}>
@@ -247,6 +210,7 @@ function PageViewInner({ page, index, visible }: Props) {
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
+        {tool === 'edit' && visible && !page.blank && src && <EditLayer page={page} src={src} zoom={zoom} canvas={canvasRef} />}
         {overlays.map(
           (o) =>
             o.type === 'text' &&
@@ -275,19 +239,6 @@ function PageViewInner({ page, index, visible }: Props) {
           />
         ))}
         {draft && <OverlayItem pageId={page.id} overlay={draft} zoom={zoom} selected={false} editing={false} interactive={false} pageW={vw} pageH={vh} />}
-        {textBoxes?.map((b, i) => (
-          <div
-            key={i}
-            className="existing-text"
-            style={{ left: b.x * zoom, top: b.y * zoom, width: b.w * zoom, height: b.h * zoom }}
-            title="Click to edit this text"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.preventDefault(); // keep focus in the new text box
-              editExisting(b);
-            }}
-          />
-        ))}
       </div>
     </div>
   );

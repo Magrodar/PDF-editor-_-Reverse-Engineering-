@@ -3,12 +3,9 @@ import type { ImageOverlay, Overlay, ShapeOverlay, TextOverlay } from '../types'
 import { overlayBounds, translateOverlay } from '../lib/geometry';
 import { LINE_HEIGHT } from '../lib/exporter';
 import { isRtlText } from '../lib/bidi';
+import { cssFamily } from '../lib/fonts';
 import { deleteOverlay, getState, setState, updateOverlay } from '../store';
 
-const FONT_CSS: Record<string, string> = {
-  cairo: "'Cairo', sans-serif",
-  amiri: "'Amiri', serif",
-};
 
 type DragMode = 'move' | 'se' | 'e' | 'p1' | 'p2';
 
@@ -269,10 +266,10 @@ function TextBox({
   };
 
   const textStyle: React.CSSProperties = {
-    fontFamily: FONT_CSS[o.font],
+    fontFamily: cssFamily(o.font),
     fontWeight: o.bold ? 700 : 400,
     fontSize: o.fontSize * z,
-    lineHeight: LINE_HEIGHT,
+    lineHeight: o.lineHeight ?? LINE_HEIGHT,
     color: o.color,
     textAlign: o.align === 'auto' ? 'start' : o.align,
   };

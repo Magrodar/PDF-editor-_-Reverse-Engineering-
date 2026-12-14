@@ -2,7 +2,7 @@
 // values) is immutable; every edit produces a new DocState and the previous one
 // goes on the undo stack. The original PDF bytes are never changed.
 import { useSyncExternalStore } from 'react';
-import type { DocState, FontFamily, FormField, Overlay, PageRef, SourceDoc, Tool } from './types';
+import type { DocState, FontFamily, FormField, ObjectEdit, Overlay, PageEdits, PageRef, SourceDoc, Tool } from './types';
 import { rotateOverlayCW, viewSize } from './lib/geometry';
 
 export interface ToolStyle {
@@ -24,6 +24,7 @@ export interface AppState {
   zoom: number;
   selectedPages: string[];
   selected: { pageId: string; id: string } | null;
+  contentSel: { pageId: string; op: number } | null; // an original image/shape picked in Edit mode
   editingId: string | null; // text overlay currently being typed into
   pendingImage: { dataUrl: string; w: number; h: number; signature: boolean } | null;
   fileName: string | null;
@@ -35,7 +36,7 @@ export interface AppState {
   busy: string | null;
 }
 
-const emptyDoc: DocState = { pages: [], overlays: {}, formValues: {} };
+export const emptyDoc: DocState = { pages: [], overlays: {}, formValues: {}, edits: {} };
 
 let state: AppState = {
   docs: {},
@@ -47,6 +48,7 @@ let state: AppState = {
   zoom: 1,
   selectedPages: [],
   selected: null,
+  contentSel: null,
   editingId: null,
   pendingImage: null,
   fileName: null,
@@ -95,13 +97,13 @@ export function commit(fn: (d: DocState) => DocState) {
 export function undo() {
   const prev = state.past[state.past.length - 1];
   if (!prev) return;
-  setState({ doc: prev, past: state.past.slice(0, -1), future: [state.doc, ...state.future], selected: null, editingId: null, dirty: true });
+  setState({ doc: prev, past: state.past.slice(0, -1), future: [state.doc, ...state.future], selected: null, contentSel: null, editingId: null, dirty: true });
 }
 
 export function redo() {
   const next = state.future[0];
   if (!next) return;
-  setState({ doc: next, past: [...state.past, state.doc], future: state.future.slice(1), selected: null, editingId: null, dirty: true });
+  setState({ doc: next, past: [...state.past, state.doc], future: state.future.slice(1), selected: null, contentSel: null, editingId: null, dirty: true });
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -161,8 +163,12 @@ export function deletePages(ids: string[]) {
   }
   commit((d) => {
     const overlays = { ...d.overlays };
-    ids.forEach((id) => delete overlays[id]);
-    return { ...d, pages: d.pages.filter((p) => !ids.includes(p.id)), overlays };
+    const edits = { ...d.edits };
+    ids.forEach((id) => {
+      delete overlays[id];
+      delete edits[id];
+    });
+    return { ...d, pages: d.pages.filter((p) => !ids.includes(p.id)), overlays, edits };
   });
   setState({ selectedPages: [], selected: null });
 }
@@ -202,6 +208,44 @@ export function setFormValue(key: string, value: string | boolean) {
   commit((d) => (d.formValues[key] === value ? d : { ...d, formValues: { ...d.formValues, [key]: value } }));
 }
 
+// ---------- edits to the original page content ----------
+const noEdits: PageEdits = { removed: [], objects: {} };
+export const pageEdits = (d: DocState, pageId: string): PageEdits => d.edits?.[pageId] ?? noEdits;
+
+/** Replace existing PDF text by an editable text box (one undo step). */
+export function replaceTextWithOverlay(pageId: string, ops: number[], o: Overlay) {
+  commit((d) => {
+    const e = pageEdits(d, pageId);
+    return {
+      ...d,
+      edits: { ...d.edits, [pageId]: { ...e, removed: [...new Set([...e.removed, ...ops])] } },
+      overlays: { ...d.overlays, [pageId]: [...(d.overlays[pageId] ?? []), o] },
+    };
+  });
+  setState({ selected: { pageId, id: o.id }, editingId: o.id, contentSel: null });
+}
+
+export function removeText(pageId: string, ops: number[]) {
+  commit((d) => {
+    const e = pageEdits(d, pageId);
+    return { ...d, edits: { ...d.edits, [pageId]: { ...e, removed: [...new Set([...e.removed, ...ops])] } } };
+  });
+}
+
+export function editObject(pageId: string, op: number, fn: (e: ObjectEdit) => ObjectEdit) {
+  commit((d) => {
+    const e = pageEdits(d, pageId);
+    return { ...d, edits: { ...d.edits, [pageId]: { ...e, objects: { ...e.objects, [op]: fn(e.objects[op] ?? {}) } } } };
+  });
+}
+
+export function deleteContentSelection() {
+  const c = state.contentSel;
+  if (!c) return;
+  editObject(c.pageId, c.op, (e) => ({ ...e, deleted: true }));
+  setState({ contentSel: null });
+}
+
 // ---------- misc ----------
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(text: string, kind: 'info' | 'error' = 'info') {
@@ -211,5 +255,5 @@ export function toast(text: string, kind: 'info' | 'error' = 'info') {
 }
 
 export function setTool(tool: Tool) {
-  setState({ tool, selected: null, editingId: null, pendingImage: tool === 'signature' || tool === 'image' ? state.pendingImage : null });
+  setState({ tool, selected: null, contentSel: null, editingId: null, pendingImage: tool === 'signature' || tool === 'image' ? state.pendingImage : null });
 }

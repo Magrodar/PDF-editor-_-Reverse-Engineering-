@@ -22,7 +22,8 @@ export interface PageRef {
   blank?: boolean; // inserted blank page (no source page)
 }
 
-export type FontFamily = 'cairo' | 'amiri';
+// 'cairo' | 'amiri' (bundled) or `sys:<family>` for a font installed on the computer
+export type FontFamily = string;
 export type TextAlign = 'auto' | 'left' | 'center' | 'right';
 
 interface Base {
@@ -40,6 +41,7 @@ export interface TextOverlay extends Base {
   font: FontFamily;
   bold: boolean;
   align: TextAlign;
+  lineHeight?: number; // line spacing as a multiple of the font size (default 1.5)
   // When editing existing PDF text we paint a cover box over the old text first.
   cover?: { x: number; y: number; w: number; h: number; color: string };
 }
@@ -93,7 +95,22 @@ export type Overlay = TextOverlay | ImageOverlay | ShapeOverlay | LineOverlay | 
 
 export type FormValue = string | boolean;
 
+// "Real" edits to the original page content (not overlays): text-drawing
+// operations removed, and images / graphics / shapes deleted, moved, resized or
+// replaced. Keys are operation indices in the page's original content stream.
+export type Matrix6 = [number, number, number, number, number, number];
+export interface ObjectEdit {
+  deleted?: boolean;
+  transform?: Matrix6; // extra transform in PDF user space (move / resize)
+  replace?: { dataUrl: string; base: Matrix6 }; // new picture drawn into `base`
+}
+export interface PageEdits {
+  removed: number[];
+  objects: Record<number, ObjectEdit>;
+}
+
 export interface DocState {
+  edits: Record<string, PageEdits>; // pageId -> content edits
   pages: PageRef[];
   overlays: Record<string, Overlay[]>; // pageId -> overlays
   formValues: Record<string, FormValue>; // `${pageId}|${fieldName}|${annotId}` -> value
@@ -102,7 +119,7 @@ export interface DocState {
 export type Tool =
   | 'select'
   | 'text'
-  | 'edittext'
+  | 'edit'
   | 'signature'
   | 'image'
   | 'highlight'

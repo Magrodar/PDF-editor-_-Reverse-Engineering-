@@ -567,6 +567,37 @@ svg.ov.selected {
   position: absolute;
   pointer-events: none;
 }
+.edit-text {
+  position: absolute;
+  outline: 1px dashed rgba(61, 139, 253, 0.7);
+  cursor: text;
+  z-index: 2;
+}
+.edit-text:hover {
+  background: rgba(61, 139, 253, 0.12);
+  outline: 2px solid rgba(61, 139, 253, 0.9);
+}
+.edit-obj {
+  position: absolute;
+  outline: 1px dashed rgba(239, 140, 40, 0.55);
+  cursor: move;
+  z-index: 1;
+}
+.edit-obj:hover {
+  outline: 2px solid rgba(239, 140, 40, 0.9);
+  background: rgba(239, 140, 40, 0.08);
+}
+.edit-obj.selected {
+  outline: 2px solid #ef8c28;
+  background: rgba(239, 140, 40, 0.1);
+}
+.edit-obj .handle.se {
+  right: -6px;
+  bottom: -6px;
+}
+.font-select {
+  max-width: 190px;
+}
 .existing-text {
   position: absolute;
   outline: 1px solid rgba(61, 139, 253, 0.55);

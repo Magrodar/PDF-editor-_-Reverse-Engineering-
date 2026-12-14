@@ -1,25 +1,11 @@
 import { PDFDocument } from 'pdf-lib';
-import cairoUrl from './assets/fonts/Cairo_400Regular.ttf?url';
-import cairoBoldUrl from './assets/fonts/Cairo_700Bold.ttf?url';
-import amiriUrl from './assets/fonts/Amiri_400Regular.ttf?url';
-import amiriBoldUrl from './assets/fonts/Amiri_700Bold.ttf?url';
-import { exportPdf, type FontBytes } from './lib/exporter';
+import { exportPdf } from './lib/exporter';
+import { fontProvider } from './lib/fonts';
+import { forgetDoc } from './lib/doccache';
 import { loadPdfjs, releaseDoc } from './lib/pdfjs';
 import { platform, type OpenedFile } from './platform';
 import { commit, getState, setState, toast, uid } from './store';
 import type { PageRef, Rotation, SourceDoc } from './types';
-
-let fontsPromise: Promise<FontBytes> | null = null;
-function loadFonts(): Promise<FontBytes> {
-  if (!fontsPromise) {
-    const get = async (u: string) => new Uint8Array(await (await fetch(u)).arrayBuffer());
-    fontsPromise = Promise.all([get(cairoUrl), get(cairoBoldUrl), get(amiriUrl), get(amiriBoldUrl)]).then(
-      ([cairo, cairoBold, amiri, amiriBold]) => ({ cairo, 'cairo-bold': cairoBold, amiri, 'amiri-bold': amiriBold }),
-    );
-    fontsPromise.catch(() => (fontsPromise = null));
-  }
-  return fontsPromise;
-}
 
 async function readPages(file: OpenedFile): Promise<{ doc: SourceDoc; pages: PageRef[]; editable: boolean }> {
   const doc: SourceDoc = { id: uid(), name: file.name, path: file.path, bytes: file.data };
@@ -63,15 +49,19 @@ export async function openFiles(files: OpenedFile[]) {
   try {
     const results: Awaited<ReturnType<typeof readPages>>[] = [];
     for (const f of files) results.push(await readPages(f));
-    for (const id of Object.keys(s.docs)) releaseDoc(id);
+    for (const id of Object.keys(s.docs)) {
+      releaseDoc(id);
+      forgetDoc(id);
+    }
     const docs: Record<string, SourceDoc> = {};
     results.forEach((r) => (docs[r.doc.id] = r.doc));
     setState({
       docs,
-      doc: { pages: results.flatMap((r) => r.pages), overlays: {}, formValues: {} },
+      doc: { pages: results.flatMap((r) => r.pages), overlays: {}, formValues: {}, edits: {} },
       past: [],
       future: [],
       selected: null,
+      contentSel: null,
       selectedPages: [],
       editingId: null,
       fileName: files[0].name,
@@ -117,13 +107,12 @@ export async function appendFiles(files: OpenedFile[], afterIndex?: number) {
   }
 }
 
-async function build(pageIds?: string[]): Promise<Uint8Array> {
+export async function build(pageIds?: string[]): Promise<Uint8Array> {
   const s = getState();
-  const fonts = await loadFonts();
   return exportPdf({
     docs: s.docs,
     state: s.doc,
-    fonts,
+    fonts: fontProvider,
     formFields: s.formFields,
     pageIds,
     onWarning: (m) => setTimeout(() => toast(m, 'error'), 600),

@@ -1,7 +1,68 @@
-import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Files, Trash2, AArrowDown, AArrowUp } from 'lucide-react';
-import type { Overlay, TextAlign, TextOverlay } from '../types';
-import { addOverlay, commit, deleteOverlay, getState, setState, uid, updateOverlay, useStore, toast } from '../store';
+import { useEffect, useState } from 'react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Files, Trash2, AArrowDown, AArrowUp, ImageUp, RotateCcw } from 'lucide-react';
+import type { Matrix6, Overlay, TextAlign, TextOverlay } from '../types';
+import { addOverlay, commit, deleteContentSelection, deleteOverlay, editObject, getState, setState, uid, updateOverlay, useStore, toast } from '../store';
 import { translateOverlay, viewSize } from '../lib/geometry';
+import { fontLabel, loadSystemFonts, systemFamilies } from '../lib/fonts';
+import { platform } from '../platform';
+import { normalizeImage } from '../lib/image';
+import { lastLayout } from './EditLayer';
+
+function FontSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [fams, setFams] = useState<string[]>(systemFamilies());
+  useEffect(() => {
+    loadSystemFonts().then(() => setFams(systemFamilies()));
+  }, []);
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} title="Font" className="font-select">
+      <option value="cairo">Cairo (sans)</option>
+      <option value="amiri">Amiri (serif)</option>
+      {value.startsWith('sys:') && !fams.includes(value.slice(4)) && <option value={value}>{fontLabel(value)}</option>}
+      {fams.length > 0 && (
+        <optgroup label="Installed on this computer">
+          {fams.map((f) => (
+            <option key={f} value={`sys:${f}`}>
+              {f}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </select>
+  );
+}
+
+/** Replace a picture inside the PDF, keeping its place and width. */
+async function replaceImage(pageId: string, op: number) {
+  const layout = lastLayout(pageId);
+  const obj = layout?.objects.find((o) => o.op === op);
+  if (!layout || !obj) return;
+  const d = await platform.openImage();
+  if (!d) return;
+  try {
+    const img = await normalizeImage(d);
+    // fit the new picture in the old box, keeping its proportions
+    const scale = Math.min(obj.w / img.w, obj.h / img.h);
+    const w = img.w * scale;
+    const h = img.h * scale;
+    const x = obj.x + (obj.w - w) / 2;
+    const y = obj.y + (obj.h - h) / 2;
+    // unit square -> view box (y down, image rows top to bottom) -> user space
+    const v = layout.viewToUser;
+    const unitToView: Matrix6 = [w, 0, 0, -h, x, y + h];
+    const base: Matrix6 = [
+      unitToView[0] * v[0] + unitToView[1] * v[2],
+      unitToView[0] * v[1] + unitToView[1] * v[3],
+      unitToView[2] * v[0] + unitToView[3] * v[2],
+      unitToView[2] * v[1] + unitToView[3] * v[3],
+      unitToView[4] * v[0] + unitToView[5] * v[2] + v[4],
+      unitToView[4] * v[1] + unitToView[5] * v[3] + v[5],
+    ];
+    editObject(pageId, op, () => ({ replace: { dataUrl: img.dataUrl, base } }));
+    toast('Image replaced.');
+  } catch (e) {
+    toast((e as Error).message, 'error');
+  }
+}
 
 const COLORS = ['#1a1a1a', '#10226e', '#1e5fd8', '#c62828', '#2e7d32', '#ef6c00', '#6a1b9a', '#ffffff'];
 const HIGHLIGHTS = ['#ffe500', '#7cf27c', '#7fd3ff', '#ff9ad5', '#ffb74d'];
@@ -54,10 +115,38 @@ export function PropsBar() {
   const tool = useStore((s) => s.tool);
   const style = useStore((s) => s.style);
   const sel = useStore((s) => s.selected);
+  const contentSel = useStore((s) => s.contentSel);
+  const contentEdit = useStore((s) => (s.contentSel ? s.doc.edits[s.contentSel.pageId]?.objects[s.contentSel.op] : undefined));
   const overlay = useStore((s) => (s.selected ? s.doc.overlays[s.selected.pageId]?.find((o) => o.id === s.selected!.id) : undefined));
 
   const setStyle = (p: Partial<typeof style>) => setState({ style: { ...style, ...p } });
   const upd = (fn: (o: Overlay) => Overlay) => sel && updateOverlay(sel.pageId, sel.id, fn);
+
+  // ---- an original image/shape of the PDF is selected (Edit mode) ----
+  if (contentSel) {
+    const obj = lastLayout(contentSel.pageId)?.objects.find((o) => o.op === contentSel.op);
+    const isImage = obj?.kind === 'image' || obj?.kind === 'inline';
+    return (
+      <div className="propsbar">
+        <span className="label">{isImage ? 'Image in the PDF' : obj?.kind === 'form' ? 'Graphic in the PDF' : 'Shape in the PDF'}</span>
+        {isImage && (
+          <button className="btn small" onClick={() => replaceImage(contentSel.pageId, contentSel.op)}>
+            <ImageUp size={15} /> Replace image…
+          </button>
+        )}
+        {contentEdit && (contentEdit.transform || contentEdit.replace) && (
+          <button className="btn small" title="Undo the move/resize/replace of this item" onClick={() => editObject(contentSel.pageId, contentSel.op, () => ({}))}>
+            <RotateCcw size={15} /> Reset
+          </button>
+        )}
+        <span className="muted small">{obj && !obj.movable ? 'This shape also clips other content, so it can only be deleted.' : 'Drag to move · corner to resize (Shift = stretch)'}</span>
+        <div className="spacer" />
+        <button className="icon-btn danger" title="Delete from the PDF (Del)" onClick={deleteContentSelection}>
+          <Trash2 size={16} />
+        </button>
+      </div>
+    );
+  }
 
   // ---- an item is selected: edit that item ----
   if (overlay && sel) {
@@ -67,10 +156,7 @@ export function PropsBar() {
       const updT = (p: Partial<TextOverlay>) => upd((o) => ({ ...(o as TextOverlay), ...p }));
       parts.push(
         <Swatches key="c" value={t.color} colors={COLORS} onPick={(c) => updT({ color: c })} />,
-        <select key="f" value={t.font} onChange={(e) => updT({ font: e.target.value as TextOverlay['font'] })} title="Font">
-          <option value="cairo">Cairo (sans)</option>
-          <option value="amiri">Amiri (serif)</option>
-        </select>,
+        <FontSelect key="f" value={t.font} onChange={(f) => updT({ font: f })} />,
         <div key="sz" className="num">
           <button className="icon-btn" title="Smaller" onClick={() => updT({ fontSize: Math.max(5, +(t.fontSize - 1).toFixed(1)) })}>
             <AArrowDown size={16} />
@@ -161,10 +247,7 @@ export function PropsBar() {
       <div className="propsbar">
         <span className="label">New text</span>
         <Swatches value={style.color} colors={COLORS} onPick={(c) => setStyle({ color: c })} />
-        <select value={style.font} onChange={(e) => setStyle({ font: e.target.value as TextOverlay['font'] })}>
-          <option value="cairo">Cairo (sans)</option>
-          <option value="amiri">Amiri (serif)</option>
-        </select>
+        <FontSelect value={style.font} onChange={(f) => setStyle({ font: f })} />
         <div className="num">
           <input type="number" min={4} max={144} value={style.fontSize} onChange={(e) => +e.target.value > 0 && setStyle({ fontSize: +e.target.value })} />
           <span className="muted small">pt</span>
@@ -202,12 +285,12 @@ export function PropsBar() {
         <span className="muted small">Click on the page where it should go. Press Esc to cancel.</span>
       </div>
     );
-  if (tool === 'edittext')
+  if (tool === 'edit')
     return (
       <div className="propsbar">
-        <span className="label">Edit text</span>
+        <span className="label">Edit PDF</span>
         <span className="muted small">
-          Existing text is outlined in blue — click it to replace. The old text is covered and new text is written on top (works best on simple, single-colour backgrounds).
+          Blue = text: click a paragraph to change words, font, size or colour — the old text is really removed and the paragraph re-flows. Orange = images and shapes: click to select, drag to move, Delete to remove.
         </span>
       </div>
     );

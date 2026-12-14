@@ -30,7 +30,7 @@ import { fitWidth, stepZoom } from './Viewer';
 
 const TOOLS: { tool: Tool; label: string; icon: React.ReactNode; hint: string; key?: string }[] = [
   { tool: 'select', label: 'Select', icon: <MousePointer2 size={18} />, hint: 'Select, move and resize (V)', key: 'v' },
-  { tool: 'edittext', label: 'Edit text', icon: <TextCursorInput size={18} />, hint: 'Click existing text in the PDF to change it (E)', key: 'e' },
+  { tool: 'edit', label: 'Edit PDF', icon: <TextCursorInput size={18} />, hint: 'Edit the text, images and shapes already in the PDF (E)', key: 'e' },
   { tool: 'text', label: 'Add text', icon: <Type size={18} />, hint: 'Click anywhere to type (T)', key: 't' },
   { tool: 'signature', label: 'Sign', icon: <Signature size={18} />, hint: 'Place your signature (S)', key: 's' },
   { tool: 'image', label: 'Image', icon: <ImagePlus size={18} />, hint: 'Insert a picture (I)', key: 'i' },
@@ -65,7 +65,7 @@ export async function chooseTool(tool: Tool, openSignature: () => void) {
     return;
   }
   setTool(tool);
-  if (tool === 'edittext') toast('Click on any text in the PDF to replace it.');
+  if (tool === 'edit') toast('Click any paragraph to edit it, or any image/shape to move, resize or delete it.');
 }
 
 export function Toolbar({ openSignature }: { openSignature: () => void }) {
