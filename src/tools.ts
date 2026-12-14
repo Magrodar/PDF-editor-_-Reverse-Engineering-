@@ -122,10 +122,7 @@ export async function splitDocument(groups: number[][]) {
 
 export async function convertOfficeToPdf() {
   const d = window.desktop;
-  if (!d) {
-    toast('Word/Excel/PowerPoint → PDF works in the desktop app.', 'error');
-    return;
-  }
+  if (!d) return browserDocxToPdf();
   const picked = await d.pickOfficeFile();
   if (!picked) return;
   const res = await busy(`Converting ${picked.name}…`, async () => {
@@ -146,4 +143,45 @@ export async function convertOfficeToPdf() {
   if (!(await openFiles([{ name: res.name, data: res.data }]))) return;
   setState({ dirty: true });
   toast(res.note || `Converted ${picked.name} — press Save to keep the PDF.`, res.note ? 'error' : 'info');
+}
+
+// Browser version: no Office here, so a .docx is laid out by the browser and
+// printed; the print dialog's "Save as PDF" keeps real, selectable text.
+async function browserDocxToPdf() {
+  const file = await new Promise<File | null>((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.click();
+  });
+  if (!file) return;
+  if (!/\.docx$/i.test(file.name)) {
+    toast('The browser version converts Word .docx files only. Excel and PowerPoint need the desktop app.', 'error');
+    return;
+  }
+  let html: string;
+  try {
+    html = await docxToHtml(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    toast(`Could not read ${file.name}`, 'error');
+    return;
+  }
+  const title = file.name.replace(/\.docx$/i, '');
+  html = html.replace('<head>', `<head><title>${title.replace(/[<>&]/g, '')}</title><style>@page { size: A4; margin: 20mm; }</style>`);
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument!;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  await new Promise((r) => setTimeout(r, 400));
+  toast('In the print window choose "Save as PDF" as the destination.', 'info');
+  const prevTitle = document.title;
+  document.title = title; // Chrome suggests this as the PDF file name
+  frame.contentWindow!.focus();
+  frame.contentWindow!.print();
+  document.title = prevTitle;
+  setTimeout(() => frame.remove(), 1000);
 }

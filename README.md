@@ -27,6 +27,13 @@ The first save always asks for a new file name (`<name>_edited.pdf`), so the ori
 `V` select · `E` edit PDF · `T` add text · `S` sign · `I` image · `H` highlight · `D` draw · `R` box · `O` ellipse · `L` line · `A` arrow · `W` whiteout · `N` comment
 `Ctrl+T` all tools · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+Z` / `Ctrl+Y` undo / redo · `Ctrl+D` duplicate · `Del` delete selected · arrow keys nudge (Shift = 10 pt) · `Esc` cancel
 
+## Use it in the browser (no install)
+
+**https://magrodar.github.io/PDF-editor-_-Reverse-Engineering-/**
+
+Everything runs inside your browser: your PDFs are never uploaded anywhere. In Chrome or Edge you can install it as an app (menu → *Cast, save and share* → *Install page as app*).
+Differences from the desktop app: Word → PDF handles `.docx` only, through the browser's print dialog (*Save as PDF*); Excel and PowerPoint need the desktop app; fonts installed on your computer are not listed; saved signatures are kept in this browser only.
+
 ## Install on Windows
 
 Every push to GitHub builds the Windows app automatically (*Actions* tab → latest **Build desktop app** run → artifact **NourPDF-Windows**). It contains:
