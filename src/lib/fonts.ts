@@ -1,12 +1,13 @@
 // Fonts the editor can write with: two bundled Arabic+Latin families (always
 // available, embeddable) plus every TrueType/OpenType font installed on the
-// computer (desktop app only), so edited text can match the original document.
+// computer, so edited text can match the original document.
 import fontkit from '@pdf-lib/fontkit';
 import cairoUrl from '../assets/fonts/Cairo_400Regular.ttf?url';
 import cairoBoldUrl from '../assets/fonts/Cairo_700Bold.ttf?url';
 import amiriUrl from '../assets/fonts/Amiri_400Regular.ttf?url';
 import amiriBoldUrl from '../assets/fonts/Amiri_700Bold.ttf?url';
 import { platform, type SystemFont } from '../platform';
+import { listFonts } from './webfiles';
 import type { FontFamily } from '../types';
 
 export interface FontProvider {
@@ -40,6 +41,13 @@ export function loadSystemFonts(): Promise<SystemFont[]> {
       .catch(() => (sysList = []));
   }
   return sysPromise;
+}
+/** Web app only: ask the browser for permission to use the installed fonts (needs a click). */
+export async function requestSystemFonts(): Promise<number> {
+  const l = await listFonts(true);
+  sysPromise = Promise.resolve(l);
+  sysList = l;
+  return l.length;
 }
 export const systemFontsNow = () => sysList;
 

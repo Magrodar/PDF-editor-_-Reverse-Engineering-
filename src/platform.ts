@@ -1,6 +1,7 @@
 // Abstraction over "where do files come from". In the desktop app this talks to
-// Electron's main process. In a plain browser (used for development/testing)
-// it falls back to file pickers, downloads and localStorage.
+// Electron's main process. In the web / installed-from-browser app it uses the
+// browser's file-system and local-font APIs, falling back to downloads.
+import * as web from './lib/webfiles';
 
 export interface OpenedFile {
   name: string;
@@ -101,6 +102,7 @@ function readLocalSigs(): SavedSignature[] {
 export const platform = {
   async openPdfs(multiple: boolean): Promise<OpenedFile[]> {
     if (window.desktop) return window.desktop.openPdfs(multiple);
+    if (web.canPick()) return web.openPdfs(multiple);
     const files = await pickFiles('application/pdf,.pdf', multiple);
     return Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
   },
@@ -115,12 +117,11 @@ export const platform = {
 
   async saveAs(suggestedName: string, data: Uint8Array): Promise<{ path?: string; name: string } | null> {
     if (window.desktop) return window.desktop.savePdfAs(suggestedName, data);
-    const url = URL.createObjectURL(new Blob([data as BlobPart], { type: 'application/pdf' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = suggestedName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    if (web.canPick()) {
+      const r = await web.saveAs(suggestedName, data, 'application/pdf', 'PDF document', 'pdf');
+      if (r !== 'blocked') return r;
+    }
+    download(suggestedName, data, 'application/pdf');
     return { name: suggestedName };
   },
 
@@ -131,17 +132,21 @@ export const platform = {
   },
 
   async listSystemFonts(): Promise<SystemFont[]> {
-    return window.desktop ? window.desktop.listSystemFonts() : [];
+    return window.desktop ? window.desktop.listSystemFonts() : web.listFonts(false);
   },
 
   async readFont(path: string): Promise<Uint8Array> {
-    if (!window.desktop) throw new Error('System fonts are only available in the desktop app');
+    if (!window.desktop) return web.readFont(path);
     return window.desktop.readFont(path);
   },
 
   /** Save any file (Word document, image…). Returns the name, or null if cancelled. */
   async saveFile(suggestedName: string, data: Uint8Array, mime: string, filterName: string, ext: string): Promise<{ path?: string; name: string } | null> {
     if (window.desktop) return window.desktop.saveFile(suggestedName, data, filterName, ext);
+    if (web.canPick()) {
+      const r = await web.saveAs(suggestedName, data, mime, filterName, ext);
+      if (r !== 'blocked') return r && { name: r.name };
+    }
     download(suggestedName, data, mime);
     return { name: suggestedName };
   },
@@ -160,7 +165,7 @@ export const platform = {
   },
 
   async write(path: string, data: Uint8Array) {
-    if (!window.desktop) throw new Error('not available');
+    if (!window.desktop) return web.write(path, data);
     return window.desktop.writePdf(path, data);
   },
 

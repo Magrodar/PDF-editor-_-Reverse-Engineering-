@@ -3,10 +3,13 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Files, Trash2, AArrowDo
 import type { Matrix6, Overlay, TextAlign, TextOverlay } from '../types';
 import { addOverlay, commit, deleteContentSelection, deleteOverlay, editObject, getState, setState, uid, updateOverlay, useStore, toast } from '../store';
 import { translateOverlay, viewSize } from '../lib/geometry';
-import { fontLabel, loadSystemFonts, systemFamilies } from '../lib/fonts';
+import { fontLabel, loadSystemFonts, requestSystemFonts, systemFamilies } from '../lib/fonts';
+import { canAskFonts } from '../lib/webfiles';
 import { platform } from '../platform';
 import { normalizeImage } from '../lib/image';
 import { lastLayout } from './EditLayer';
+
+const ASK_FONTS = '__ask';
 
 function FontSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [fams, setFams] = useState<string[]>(systemFamilies());
@@ -14,7 +17,17 @@ function FontSelect({ value, onChange }: { value: string; onChange: (v: string) 
     loadSystemFonts().then(() => setFams(systemFamilies()));
   }, []);
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} title="Font" className="font-select">
+    <select
+      value={value}
+      onChange={async (e) => {
+        if (e.target.value !== ASK_FONTS) return onChange(e.target.value);
+        const n = await requestSystemFonts().catch(() => 0);
+        setFams(systemFamilies());
+        toast(n ? 'Your fonts are ready: open the list again and pick one.' : 'The browser did not give access to the installed fonts.', n ? 'info' : 'error');
+      }}
+      title="Font"
+      className="font-select"
+    >
       <option value="cairo">Cairo (sans)</option>
       <option value="amiri">Amiri (serif)</option>
       {value.startsWith('sys:') && !fams.includes(value.slice(4)) && <option value={value}>{fontLabel(value)}</option>}
@@ -27,6 +40,7 @@ function FontSelect({ value, onChange }: { value: string; onChange: (v: string) 
           ))}
         </optgroup>
       )}
+      {fams.length === 0 && canAskFonts() && <option value={ASK_FONTS}>Fonts on this computer…</option>}
     </select>
   );
 }

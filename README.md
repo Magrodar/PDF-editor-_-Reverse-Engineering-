@@ -27,21 +27,25 @@ The first save always asks for a new file name (`<name>_edited.pdf`), so the ori
 `V` select · `E` edit PDF · `T` add text · `S` sign · `I` image · `H` highlight · `D` draw · `R` box · `O` ellipse · `L` line · `A` arrow · `W` whiteout · `N` comment
 `Ctrl+T` all tools · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+Z` / `Ctrl+Y` undo / redo · `Ctrl+D` duplicate · `Del` delete selected · arrow keys nudge (Shift = 10 pt) · `Esc` cancel
 
-## Use it in the browser (no install)
+## Install as a desktop app (recommended)
 
-**https://magrodar.github.io/PDF-editor-_-Reverse-Engineering-/**
+This works on Windows 11 with **Smart App Control** switched on, because the program that runs is Chrome or Edge, which is signed.
 
-Everything runs inside your browser: your PDFs are never uploaded anywhere. In Chrome or Edge you can install it as an app (menu → *Cast, save and share* → *Install page as app*).
-Differences from the desktop app: Word → PDF handles `.docx` only, through the browser's print dialog (*Save as PDF*); Excel and PowerPoint need the desktop app; fonts installed on your computer are not listed; saved signatures are kept in this browser only.
+1. Open **https://magrodar.github.io/PDF-editor-_-Reverse-Engineering-/** in Chrome or Edge.
+2. Click **Install Nour PDF on this computer** on the home screen (or the install icon at the end of the address bar).
 
-## Install on Windows
+You get a Start-menu entry, its own window and *Open with → Nour PDF* for PDF files. It works offline after the first start and updates itself. Your PDFs are never uploaded anywhere.
+
+Differences from the `.exe` version below: Word → PDF handles `.docx` only, through the print dialog (*Save as PDF*); Excel and PowerPoint need the `.exe`; to use the fonts on your computer choose *Fonts on this computer…* in the font list once and allow it.
+
+## Windows `.exe` version
 
 Every push to GitHub builds the Windows app automatically (*Actions* tab → latest **Build desktop app** run → artifact **NourPDF-Windows**). It contains:
 
 - `Nour PDF-<version>-setup.exe`: installer. It adds a Start-menu entry and the *Open with* association for PDFs.
 - `Nour PDF-<version>-portable.exe`: runs without installing.
 
-The app is not code-signed, so Windows SmartScreen shows *"Windows protected your PC"* the first time. Click **More info → Run anyway**.
+The app is not code-signed, so Windows SmartScreen shows *"Windows protected your PC"* the first time. Click **More info → Run anyway**. If **Smart App Control** is on, Windows blocks unsigned programs with no way to continue: use the desktop app above instead.
 
 ## Build from source
 

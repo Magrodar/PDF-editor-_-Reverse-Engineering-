@@ -8,6 +8,8 @@ import { Sidebar } from './components/Sidebar';
 import { Viewer, fitWidth, stepZoom } from './components/Viewer';
 import { SignatureDialog } from './components/SignatureDialog';
 import { appendFiles, exportSelectedPages, openFiles, save, saveAs } from './actions';
+import { InstallButton } from './components/InstallButton';
+import { onLaunchFiles } from './lib/pwa';
 import { platform, type OpenedFile } from './platform';
 import { deleteContentSelection, deleteOverlay, getState, redo, setState, setTool, undo, updateOverlay, useStore } from './store';
 import { translateOverlay } from './lib/geometry';
@@ -69,7 +71,10 @@ export function App() {
     const onCmd = (e: Event) => runCommand((e as CustomEvent<string>).detail);
     window.addEventListener('nour-command', onCmd);
     const d = window.desktop;
-    if (!d) return () => window.removeEventListener('nour-command', onCmd);
+    if (!d) {
+      onLaunchFiles((files) => openFiles(files)); // "Open with" in the installed web app
+      return () => window.removeEventListener('nour-command', onCmd);
+    }
     d.initialFile().then((f) => f && openFiles([f]));
     const offs = [
       d.onMenu((cmd) => runCommand(cmd)),
@@ -218,6 +223,7 @@ export function App() {
               <FolderOpen size={18} /> Open PDF…
             </button>
             <p className="muted">or drop PDF files here</p>
+            <InstallButton />
             <AllTools openDialog={setDialog} openSignature={() => setSigOpen(true)} />
           </div>
         )}

@@ -1075,3 +1075,8 @@ textarea.form-field {
 .error-text {
   color: #ff8b8b;
 }
+
+.install-btn {
+  margin-top: 6px;
+  color: var(--text);
+}
